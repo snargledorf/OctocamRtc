@@ -133,6 +133,20 @@
         </div>
 
         <div class="control-group">
+            <label class="control-label" for="octocamrtc_connection_timeout">{{ _('Connection Timeout') }}</label>
+            <div class="controls">
+                <div class="input-append">
+                    <input id="octocamrtc_connection_timeout" type="number" class="input-mini" min="1" max="120" step="1"
+                           data-bind="value: settingsViewModel.settings.plugins.octocamrtc.connection_timeout">
+                    <span class="add-on">{{ _('sec') }}</span>
+                </div>
+                <span class="help-block">
+                    {{ _('Maximum time to wait for go2rtc to establish a WebRTC connection before timing out (default: 10 seconds). Increase this if your camera takes longer to initialize.') }}
+                </span>
+            </div>
+        </div>
+
+        <div class="control-group">
             <label class="control-label" for="octocamrtc_aspect_ratio">{{ _('Aspect Ratio') }}</label>
             <div class="controls">
                 <select id="octocamrtc_aspect_ratio" class="input-medium"

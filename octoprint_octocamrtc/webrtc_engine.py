@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 import urllib.parse
@@ -22,6 +23,7 @@ class EngineConfig:
     stream_url: str = ""
     snapshot_url: str = ""
     ice_servers: List[Dict[str, Any]] = field(default_factory=list)
+    connection_timeout: float = 10.0
 
 
 def resolve_go2rtc_webrtc_url(go2rtc_url: str, stream_name: str = "octocamrtc") -> str:
@@ -143,11 +145,19 @@ class WebRTCEngine:
         """
         stream = (stream_override or config.go2rtc_stream or "octocamrtc").strip()
         webrtc_url = resolve_go2rtc_webrtc_url(config.go2rtc_url, stream)
+        try:
+            timeout = float(config.connection_timeout)
+            if not math.isfinite(timeout):
+                timeout = 10.0
+        except (TypeError, ValueError):
+            timeout = 10.0
+        timeout = max(1.0, min(timeout, 120.0))
 
         self._logger.info(
-            "[OctoCamRTC go2rtc] Proxying WebRTC SDP offer to go2rtc stream '%s' (%s)",
+            "[OctoCamRTC go2rtc] Proxying WebRTC SDP offer to go2rtc stream '%s' (%s, timeout=%.1fs)",
             stream,
             webrtc_url,
+            timeout,
         )
 
         headers = {
@@ -159,7 +169,7 @@ class WebRTCEngine:
                 webrtc_url,
                 data=sdp.encode("utf-8"),
                 headers=headers,
-                timeout=10.0,
+                timeout=timeout,
             )
         except requests.RequestException as exc:
             raise RuntimeError(

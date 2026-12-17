@@ -333,6 +333,19 @@ $(function () {
             }
         };
 
+        self._getConnectionTimeoutSeconds = function (serverFallback) {
+            var p = self._pluginSettings();
+            var configured = p && p.connection_timeout ? Number(p.connection_timeout()) : NaN;
+            if (Number.isFinite(configured) && configured > 0) {
+                return Math.max(1, Math.min(configured, 120));
+            }
+            var fallback = Number(serverFallback);
+            if (Number.isFinite(fallback) && fallback > 0) {
+                return Math.max(1, Math.min(fallback, 120));
+            }
+            return 10;
+        };
+
         self.startStream = function () {
             var videoEl = self._getVideoElement();
             if (!videoEl) {
@@ -361,7 +374,16 @@ $(function () {
                         { urls: ["stun:stun.cloudflare.com:3478"] }
                     ];
                     var forceRelay = Boolean(iceConfig && iceConfig.forceTurnRelay);
-                    self._negotiatePeerConnection(videoEl, iceServers, forceRelay, activeStream);
+                    var timeoutSec = self._getConnectionTimeoutSeconds(
+                        iceConfig && iceConfig.connectionTimeout
+                    );
+                    self._negotiatePeerConnection(
+                        videoEl,
+                        iceServers,
+                        forceRelay,
+                        activeStream,
+                        timeoutSec
+                    );
                 })
                 .fail(function () {
                     // Fallback to default Cloudflare STUN if endpoint fails
@@ -369,12 +391,13 @@ $(function () {
                         videoEl,
                         [{ urls: ["stun:stun.cloudflare.com:3478"] }],
                         false,
-                        activeStream
+                        activeStream,
+                        self._getConnectionTimeoutSeconds(null)
                     );
                 });
         };
 
-        self._negotiatePeerConnection = function (videoEl, iceServers, forceRelay, streamName) {
+        self._negotiatePeerConnection = function (videoEl, iceServers, forceRelay, streamName, connectionTimeoutSec) {
             var rtcConfig = {
                 iceServers: iceServers,
                 iceTransportPolicy: forceRelay ? "relay" : "all"
@@ -423,11 +446,18 @@ $(function () {
                 })
                 .then(function () {
                     var localDesc = pc.localDescription;
-                    return OctoPrint.simpleApiCommand("octocamrtc", "offer", {
-                        sdp: localDesc.sdp,
-                        type: localDesc.type,
-                        stream: streamName
-                    });
+                    var timeoutSec = connectionTimeoutSec || self._getConnectionTimeoutSeconds(null);
+                    var offerTimeoutMs = Math.round((timeoutSec + 5) * 1000);
+                    return OctoPrint.simpleApiCommand(
+                        "octocamrtc",
+                        "offer",
+                        {
+                            sdp: localDesc.sdp,
+                            type: localDesc.type,
+                            stream: streamName
+                        },
+                        { timeout: offerTimeoutMs }
+                    );
                 })
                 .then(function (answer) {
                     if (self._pc !== pc) {
@@ -443,6 +473,7 @@ $(function () {
                     var msg =
                         (err && err.responseJSON && err.responseJSON.error) ||
                         (err && err.message) ||
+                        (err && err.statusText) ||
                         "WebRTC negotiation failed";
                     self.errorMessage(msg);
                     self._scheduleReconnect();
