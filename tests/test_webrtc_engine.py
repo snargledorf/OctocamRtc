@@ -132,6 +132,54 @@ class TestWebRTCEngine(unittest.TestCase):
             timeout=10.0,
         )
 
+    def test_handle_offer_uses_configured_connection_timeout(self) -> None:
+        engine = WebRTCEngine()
+        config = EngineConfig(
+            go2rtc_url="http://127.0.0.1:1984",
+            go2rtc_stream="octocamrtc",
+            connection_timeout=30.0,
+        )
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = "v=0\r\n"
+        mock_resp.headers = {"Content-Type": "application/sdp"}
+
+        with patch(
+            "octoprint_octocamrtc.webrtc_engine.requests.post", return_value=mock_resp
+        ) as mock_post:
+            engine.handle_offer(
+                sdp="v=0\r\n",
+                sdp_type="offer",
+                config=config,
+            )
+
+        self.assertEqual(mock_post.call_args.kwargs["timeout"], 30.0)
+
+    def test_handle_offer_clamps_invalid_connection_timeout(self) -> None:
+        engine = WebRTCEngine()
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = "v=0\r\n"
+        mock_resp.headers = {"Content-Type": "application/sdp"}
+
+        cases = [
+            (0.0, 1.0),
+            (999.0, 120.0),
+            (float("nan"), 10.0),
+        ]
+        for raw_timeout, expected_timeout in cases:
+            config = EngineConfig(
+                go2rtc_url="http://127.0.0.1:1984",
+                go2rtc_stream="octocamrtc",
+                connection_timeout=raw_timeout,
+            )
+            with patch(
+                "octoprint_octocamrtc.webrtc_engine.requests.post", return_value=mock_resp
+            ) as mock_post:
+                engine.handle_offer(sdp="v=0\r\n", sdp_type="offer", config=config)
+            self.assertEqual(mock_post.call_args.kwargs["timeout"], expected_timeout)
+
     def test_capture_snapshot(self) -> None:
         engine = WebRTCEngine()
         config = EngineConfig(

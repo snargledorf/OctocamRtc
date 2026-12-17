@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -135,6 +136,7 @@ class OctocamRtcPlugin(
             "sync_octoprint_stream": True,
             "snapshot_caching_enabled": True,
             "snapshot_cache_interval": 5,
+            "connection_timeout": 10,
             "aspect_ratio": "16:9",  # "16:9" or "4:3"
             "cloudflare_enabled": True,
             "cloudflare_turn_key_id": "",
@@ -219,6 +221,7 @@ class OctocamRtcPlugin(
                 if aspect_ratio_str == "4:3"
                 else RatioEnum.sixteen_nine
             )
+            stream_timeout = int(round(self._get_connection_timeout()))
 
             configs = []
             for stream in streams_to_register:
@@ -251,7 +254,7 @@ class OctocamRtcPlugin(
                         canSnapshot=True,
                         compat=WebcamCompatibility(
                             stream=stream_display,
-                            streamTimeout=15,
+                            streamTimeout=stream_timeout,
                             streamRatio=ratio,
                             snapshot=snap_display,
                             snapshotTimeout=5,
@@ -356,6 +359,7 @@ class OctocamRtcPlugin(
                     "forceTurnRelay": bool(
                         self._settings.get_boolean(["force_turn_relay"])
                     ),
+                    "connectionTimeout": self._get_connection_timeout(),
                 }
             )
 
@@ -597,6 +601,19 @@ class OctocamRtcPlugin(
             static_ice_servers=static_servers,
         )
 
+    def _get_connection_timeout(self) -> float:
+        """Returns the configured go2rtc connection timeout in seconds, clamped to [1.0, 120.0]."""
+        raw = self._settings.get(["connection_timeout"])
+        if raw is None or raw == "":
+            return 10.0
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return 10.0
+        if not math.isfinite(val):
+            return 10.0
+        return max(1.0, min(val, 120.0))
+
     def _build_engine_config(self, include_turn: bool = True) -> EngineConfig:
         ice_servers = self._resolve_ice_servers() if include_turn else []
         return EngineConfig(
@@ -605,6 +622,7 @@ class OctocamRtcPlugin(
             stream_url=self._settings.get(["stream_url"]) or "",
             snapshot_url=self._settings.get(["snapshot_url"]) or "",
             ice_servers=ice_servers,
+            connection_timeout=self._get_connection_timeout(),
         )
 
     def _sync_webcam_stream_url(self) -> None:

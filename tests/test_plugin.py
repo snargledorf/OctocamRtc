@@ -59,6 +59,7 @@ class TestOctocamPlugin(unittest.TestCase):
         self.assertTrue(defaults["sync_octoprint_stream"])
         self.assertTrue(defaults["snapshot_caching_enabled"])
         self.assertEqual(defaults["snapshot_cache_interval"], 5)
+        self.assertEqual(defaults["connection_timeout"], 10)
         self.assertTrue(defaults["cloudflare_enabled"])
         self.assertFalse(plugin.is_blueprint_protected())
 
@@ -120,10 +121,13 @@ class TestOctocamPlugin(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("iceServers", payload)
         self.assertFalse(payload["forceTurnRelay"])
+        self.assertEqual(payload["connectionTimeout"], 10.0)
 
     def test_plugin_api_offer_routes_to_engine_with_stream(self) -> None:
         plugin = OctocamRtcPlugin()
-        plugin._settings = _FakeSettings(plugin.get_settings_defaults())
+        settings_data = plugin.get_settings_defaults()
+        settings_data["connection_timeout"] = 25
+        plugin._settings = _FakeSettings(settings_data)
         plugin._webrtc_engine.handle_offer = MagicMock(
             return_value={"sdp": "v=0...answer", "type": "answer"}
         )
@@ -142,6 +146,7 @@ class TestOctocamPlugin(unittest.TestCase):
         plugin._webrtc_engine.handle_offer.assert_called_once()
         call_kwargs = plugin._webrtc_engine.handle_offer.call_args[1]
         self.assertEqual(call_kwargs["stream_override"], "bed_cam")
+        self.assertEqual(call_kwargs["config"].connection_timeout, 25.0)
 
     def test_build_engine_config(self) -> None:
         plugin = OctocamRtcPlugin()
@@ -153,6 +158,25 @@ class TestOctocamPlugin(unittest.TestCase):
         cfg = plugin._build_engine_config(include_turn=False)
         self.assertEqual(cfg.go2rtc_url, "http://192.168.1.50:1984")
         self.assertEqual(cfg.go2rtc_stream, "custom_cam")
+        self.assertEqual(cfg.connection_timeout, 10.0)
+
+    def test_build_engine_config_connection_timeout_parsing_and_clamping(self) -> None:
+        cases = [
+            (30, 30.0),
+            ("45", 45.0),
+            ("0", 1.0),
+            ("300", 120.0),
+            ("", 10.0),
+            ("bad", 10.0),
+        ]
+        for raw, expected in cases:
+            plugin = OctocamRtcPlugin()
+            settings_data = plugin.get_settings_defaults()
+            settings_data["connection_timeout"] = raw
+            plugin._settings = _FakeSettings(settings_data)
+
+            cfg = plugin._build_engine_config(include_turn=False)
+            self.assertEqual(cfg.connection_timeout, expected)
 
     def test_get_webcam_configurations_registers_all_go2rtc_streams(self) -> None:
         plugin = OctocamRtcPlugin()
